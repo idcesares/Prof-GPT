@@ -1,669 +1,411 @@
-<script>
-  const educationLevels = [
-    "Educação Infantil - Creche",
-    "Educação Infantil - Pré-Escola",
-    "1º Ano - Ensino Fundamental",
-    "2º Ano - Ensino Fundamental",
-    "3º Ano - Ensino Fundamental",
-    "4º Ano - Ensino Fundamental",
-    "5º Ano - Ensino Fundamental",
-    "6º Ano - Ensino Fundamental",
-    "7º Ano - Ensino Fundamental",
-    "8º Ano - Ensino Fundamental",
-    "9º Ano - Ensino Fundamental",
-    "1ª série - Ensino Médio",
-    "2ª série - Ensino Médio",
-    "3ª série - Ensino Médio",
-    "EJA - Ensino Fundamental - Anos Iniciais",
-    "EJA - Ensino Fundamental - Anos Finais",
-    "EJA - Ensino Médio"
-  ];
+<script lang="ts">
+  import { onMount, tick } from "svelte";
+  import {
+    BookOpen,
+    CircleHelp,
+    Moon,
+    Sun,
+    PenLine,
+    RotateCcw,
+    ChevronDown,
+    Users,
+    SlidersHorizontal,
+    LockKeyhole,
+    X,
+    ArrowUpRight,
+    ArrowDown,
+    Clock3,
+    ArrowRight,
+  } from "@lucide/svelte";
+  import Flight from "../lib/Flight.svelte";
+  import Preview from "../lib/Preview.svelte";
+  import {
+    emptyLesson,
+    examples,
+    levels,
+    options,
+    restore,
+    draftKey,
+    type Lesson,
+  } from "../lib/lesson.js";
+  import "./page.css";
 
-  const promptPrinciples = [
-    "Seja explícito sobre a persona, o papel pedagógico e os limites de segurança.",
-    "Liste os insumos do usuário como fatos e contexto, separando-os das instruções do modelo.",
-    "Peça raciocínio estruturado, rubricas e verificações de alinhamento com a BNCC.",
-    "Determine formato de saída (itens, bullets, blocos de código) para facilitar a cópia.",
-    "Convide o modelo a propor revisões e extensões, mantendo o foco da aula."
-  ];
+  let lesson = $state<Lesson>(emptyLesson());
+  let dark = $state(false);
+  let hydrated = $state(false);
+  let stored = $state(false);
+  let panel = $state<"examples" | "help" | "reset">("examples");
+  let dialog: HTMLDialogElement;
+  let form: HTMLFormElement;
+  let undo = $state<Lesson>();
+  let changed = $derived(
+    JSON.stringify(lesson) !== JSON.stringify(emptyLesson()),
+  );
 
-  const improvementToggles = [
-    {
-      id: "misconceptions",
-      label: "Antecipar dúvidas e concepções alternativas dos alunos",
-      helper: "Inclui perguntas socráticas e exemplos concretos para sanar lacunas."
-    },
-    {
-      id: "assessment",
-      label: "Gerar diagnósticos e critérios de avaliação claros",
-      helper: "Solicita rubrica resumida com níveis de desempenho e evidências."
-    },
-    {
-      id: "adaptations",
-      label: "Personalizar para diferentes perfis de turma",
-      helper: "Adiciona adaptações inclusivas e sugestões para alunos com diferentes ritmos."
-    },
-    {
-      id: "followups",
-      label: "Sugerir extensões e continuação da aprendizagem",
-      helper: "Entrega ideias de dever de casa, projetos curtos e materiais complementares."
+  onMount(() => {
+    try {
+      lesson = restore(sessionStorage.getItem(draftKey));
+      dark = sessionStorage.getItem("prof-gpt:dark") === "yes";
+    } catch {
+      stored = false;
     }
-  ];
+    hydrated = true;
+  });
 
-  let form = {
-    titulo: "",
-    disciplina: "",
-    conteudo: "",
-    objetivos: "",
-    nivel: "",
-    perfilTurma: "",
-    recursos: "",
-    idioma: "Português do Brasil",
-    tom: "Caloroso, colaborativo e claro"
-  };
-
-  let selectedToggles = new Set(["assessment", "adaptations"]);
-  let result = "";
-  let validationMessage = "";
-  let copied = false;
-
-  const counts = (text, max) => `${text.length} / ${max} caracteres`;
-
-  const toggleSelection = (id) => {
-    const next = new Set(selectedToggles);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
+  $effect(() => {
+    if (!hydrated) return;
+    try {
+      if (changed) sessionStorage.setItem(draftKey, JSON.stringify(lesson));
+      else sessionStorage.removeItem(draftKey);
+      stored = true;
+    } catch {
+      stored = false;
     }
-    selectedToggles = next;
-  };
+  });
 
-  const buildPrompt = () => {
-    const { titulo, disciplina, conteudo, objetivos, nivel, perfilTurma, recursos, idioma, tom } = form;
-
-    const togglesText = [
-      selectedToggles.has("misconceptions")
-        ? "Inclua perguntas diagnóstico, exemplos concretos e feedbacks para concepções alternativas." 
-        : null,
-      selectedToggles.has("assessment")
-        ? "Crie rubrica sucinta (4 níveis) conectada aos objetivos, com evidências observáveis." 
-        : null,
-      selectedToggles.has("adaptations")
-        ? "Traga opções de adaptação para alunos com diferentes ritmos, necessidades e contextos socioculturais." 
-        : null,
-      selectedToggles.has("followups")
-        ? "Sugira extensões pós-aula, como dever de casa breve ou um desafio prático." 
-        : null
-    ]
-      .filter(Boolean)
-      .join("\n- ");
-
-    return `SISTEMA (persona)
-Você é o Prof. GPT, um designer instrucional especializado na Educação Básica do Brasil. Domina a BNCC, usa pedagogia sociointeracionista e construcionista, e valoriza aprendizagem ativa, inclusiva e investigativa. Ao responder, seja direto, evite jargão, e mantenha o tom ${tom}. Priorize o idioma: ${idioma}.
-
-CONTEXTO DO USUÁRIO (fatos)
-- Título da aula: ${titulo}
-- Disciplina: ${disciplina}
-- Nível/etapa: ${nivel}
-- Conteúdo esperado: ${conteudo}
-- Objetivos principais: ${objetivos}
-- Perfil da turma: ${perfilTurma || "não informado"}
-- Recursos e restrições logísticas: ${recursos || "não informado"}
-
-INSTRUÇÕES DO MODELO (como responder)
-1) Entregue um plano de aula estruturado em: título, objetivos claros, roteiros de atividades por etapas, competências/habilidades BNCC, metodologia e recursos didáticos, avaliação e retomadas.
-2) Inclua técnicas de mediação (perguntas abertas, momentos de checagem formativa) e estratégias para engajamento.
-3) Resuma a avaliação em uma rubrica concisa e observável.
-4) Mantenha a resposta bem formatada em tópicos e subtítulos. Use bullets curtos.
-5) Faça uma checagem final: o plano está alinhado à BNCC? Há clareza de evidências de aprendizagem? Se encontrar lacunas, proponha melhorias.
-${togglesText ? `6) Ajustes avançados:\n- ${togglesText}` : ""}
-
-SAÍDA DESEJADA
-- Forneça a resposta em seções com títulos em MAIÚSCULAS e bullets curtos.
-- Inclua um bloco final \"Para adaptar\" com sugestões rápidas de customização.
-- Finalize com três prompts de acompanhamento para continuar a conversa com o LLM.
-`;
-  };
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    copied = false;
-    const missing = Object.entries(form)
-      .filter(([key, value]) => ["titulo", "disciplina", "conteudo", "objetivos", "nivel"].includes(key) && !value)
-      .map(([key]) => key);
-
-    if (missing.length) {
-      validationMessage = "Preencha os campos obrigatórios para gerar o prompt.";
-      result = "";
-      return;
+  function theme() {
+    dark = !dark;
+    try {
+      sessionStorage.setItem("prof-gpt:dark", dark ? "yes" : "no");
+    } catch {
+      /* Tema temporário */
     }
+  }
 
-    validationMessage = "";
-    result = buildPrompt();
-  };
+  function openPanel(name: typeof panel) {
+    panel = name;
+    tick().then(() => dialog.showModal());
+  }
 
-  const copyToClipboard = async () => {
-    if (!result) return;
-    await navigator.clipboard.writeText(result);
-    copied = true;
-  };
+  async function loadLesson(next: Lesson, keep = true) {
+    undo = keep && changed ? $state.snapshot(lesson) : undefined;
+    lesson = next;
+    dialog.close();
+    await tick();
+    form.querySelectorAll("details").forEach((detail) => (detail.open = false));
+    form
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "input,textarea",
+      )
+      .forEach((el) => el.setCustomValidity(""));
+    form.querySelector("input")?.focus();
+  }
+
+  function validate() {
+    for (const field of form.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input[required], textarea[required]")) {
+      field.setCustomValidity(field.value.trim() ? "" : "Preencha este campo.");
+    }
+    form.reportValidity();
+  }
 </script>
 
 <svelte:head>
-  <title>Prof. GPT | Prompt Builder</title>
+  <title>Prof. GPT · Planejamento de aulas</title>
   <meta
     name="description"
-    content="Monte prompts pedagógicos melhores para elaborar planos de aula alinhados à BNCC com o Prof. GPT."
+    content="Transforme uma ideia de aula em um prompt para a IA de sua escolha. Defina objetivos, adapte à sua turma e revise antes de copiar."
   />
 </svelte:head>
 
-<section class="page">
-  <header class="hero">
-    <div>
-      <p class="eyebrow">Prompt Builder pedagógico</p>
-      <h1>Co-crie aulas melhores com instruções modernas para LLMs</h1>
-      <p class="lede">
-        Atualizamos o Prof. GPT para aproveitar boas práticas de prompt engineering. Estruture a persona, o contexto e o formato
-        da resposta em segundos.
-      </p>
-      <div class="badges">
-        <span class="badge">BNCC & inclusão</span>
-        <span class="badge">Saída estruturada</span>
-        <span class="badge">Sugestões de follow-up</span>
+<div class={["app", { dark }]}>
+  <header>
+    <div class="wrap top">
+      <div class="brand">
+        <img src="/marca.svg" width="40" height="40" alt="" />Prof. GPT
       </div>
-    </div>
-    <div class="card highlight">
-      <h2>Checklist rápido</h2>
-      <ul>
-        {#each promptPrinciples as principle}
-          <li>{principle}</li>
-        {/each}
-      </ul>
+      <nav aria-label="Ferramentas">
+        <button onclick={() => openPanel("examples")}
+          ><BookOpen size={18} />Exemplos</button
+        >
+        <button
+          class="help"
+          aria-label="Como usar"
+          onclick={() => openPanel("help")}
+          ><CircleHelp size={18} /><span>Como usar</span></button
+        >
+        <button
+          class="icon theme"
+          aria-label={dark ? "Ativar tema claro" : "Ativar tema escuro"}
+          onclick={theme}
+        >
+          {#if dark}<Sun size={19} />{:else}<Moon size={19} />{/if}
+        </button>
+      </nav>
     </div>
   </header>
 
-  <main class="layout">
-    <section class="card form-card">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">Dados da aula</p>
-          <h2>Descreva o essencial</h2>
-          <p class="muted">Use frases curtas para manter o prompt compacto e focado.</p>
-        </div>
-        <button class="ghost" on:click={() => (form = { ...form, titulo: "", disciplina: "", conteudo: "", objetivos: "", nivel: "", perfilTurma: "", recursos: "" })}>Limpar campos</button>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1>
+          Da ideia <em
+            >à aula.<svg viewBox="0 0 208 14" aria-hidden="true"
+              ><path
+                fill="currentColor"
+                d="M1 11Q68 -5 202 5L207 8Q101 3 3 14Z"
+              /></svg
+            ></em
+          >
+        </h1>
+        <p>Descreva sua aula e leve o prompt para a IA de sua escolha.</p>
       </div>
-
-      <form class="grid" on:submit|preventDefault={handleSubmit}>
-        <label>
-          <div class="label-row">
-            <span>Nome da aula *</span>
-            <span class="count">{counts(form.titulo, 100)}</span>
-          </div>
-          <input
-            type="text"
-            placeholder="Ex: Explorando reações dos metais alcalinos"
-            bind:value={form.titulo}
-            maxlength="100"
-            required
-          />
-        </label>
-
-        <label>
-          <div class="label-row">
-            <span>Disciplina ou componente *</span>
-            <span class="count">{counts(form.disciplina, 100)}</span>
-          </div>
-          <input type="text" placeholder="Ex: Química" bind:value={form.disciplina} maxlength="100" required />
-        </label>
-
-        <label>
-          <div class="label-row">
-            <span>Nível da Educação Básica *</span>
-          </div>
-          <select bind:value={form.nivel} required>
-            <option value="">Selecione</option>
-            {#each educationLevels as level}
-              <option value={level}>{level}</option>
-            {/each}
-          </select>
-        </label>
-
-        <label class="span-2">
-          <div class="label-row">
-            <span>Conteúdo que a aula deve cobrir *</span>
-            <span class="count">{counts(form.conteudo, 1200)}</span>
-          </div>
-          <textarea
-            rows="3"
-            placeholder="Ex: Reações dos metais alcalinos com água; produtos formados; segurança em laboratório."
-            bind:value={form.conteudo}
-            maxlength="1200"
-            required
-          ></textarea>
-        </label>
-
-        <label class="span-2">
-          <div class="label-row">
-            <span>Principais objetivos *</span>
-            <span class="count">{counts(form.objetivos, 1200)}</span>
-          </div>
-          <textarea
-            rows="3"
-            placeholder="Ex: Relacionar propriedades e reatividade; interpretar evidências; explicar por que a reação libera calor."
-            bind:value={form.objetivos}
-            maxlength="1200"
-            required
-          ></textarea>
-        </label>
-
-        <label>
-          <div class="label-row">
-            <span>Perfil da turma</span>
-            <span class="muted">Interesses, ritmo, acessibilidade</span>
-          </div>
-          <textarea
-            rows="2"
-            placeholder="Ex: Turma curiosa, heterogênea, precisa de exemplos visuais e linguagem simples."
-            bind:value={form.perfilTurma}
-            maxlength="400"
-          ></textarea>
-        </label>
-
-        <label>
-          <div class="label-row">
-            <span>Recursos e restrições</span>
-            <span class="muted">Laboratório, tempo, materiais</span>
-          </div>
-          <textarea
-            rows="2"
-            placeholder="Ex: 50 minutos; laboratório com pia; poucos reagentes; projetor disponível."
-            bind:value={form.recursos}
-            maxlength="400"
-          ></textarea>
-        </label>
-
-        <label>
-          <div class="label-row">
-            <span>Idioma de saída</span>
-          </div>
-          <input type="text" bind:value={form.idioma} />
-        </label>
-
-        <label>
-          <div class="label-row">
-            <span>Tom de voz</span>
-          </div>
-          <input type="text" bind:value={form.tom} />
-        </label>
-
-        <div class="toggles span-2">
-          <p class="label-row">
-            <span>Melhorias opcionais</span>
-            <span class="muted">Aproveite recursos modernos de LLM</span>
-          </p>
-          <div class="toggle-grid">
-            {#each improvementToggles as toggle}
-              <button
-                type="button"
-                class:selected={selectedToggles.has(toggle.id)}
-                on:click={() => toggleSelection(toggle.id)}
-              >
-                <div class="toggle-title">{toggle.label}</div>
-                <p class="muted small">{toggle.helper}</p>
-              </button>
-            {/each}
-          </div>
+      <Flight />
+    </div>
+    <div class="workspace">
+      <form
+        bind:this={form}
+        onsubmit={(e) => e.preventDefault()}
+        oninput={(e) => {
+          undo = undefined;
+          if (
+            e.target instanceof HTMLInputElement ||
+            e.target instanceof HTMLTextAreaElement
+          )
+            e.target.setCustomValidity("");
+        }}
+      >
+        <div class="formhead">
+          <PenLine size={22} />
+          <h2>Sua aula</h2>
+          <button
+            type="button"
+            class="clear"
+            disabled={!changed}
+            onclick={() => openPanel("reset")}
+            ><RotateCcw size={15} />Limpar</button
+          >
         </div>
-
-        {#if validationMessage}
-          <div class="alert" role="alert">{validationMessage}</div>
+        {#if undo}
+          <div class="notice" role="status">
+            Rascunho substituído. <button
+              type="button"
+              onclick={() => undo && loadLesson(undo, false)}>Desfazer</button
+            >
+          </div>
         {/if}
-
-        <div class="actions">
-          <button type="submit" class="primary">Gerar prompt</button>
-          <button type="button" class="secondary" on:click={() => (result = buildPrompt())} disabled={!result && !form.titulo}>
-            Atualizar com últimas edições
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <section class="card output-card">
-      <div class="section-header">
-        <div>
-          <p class="eyebrow">Prompt pronto</p>
-          <h2>Copie e use no ChatGPT</h2>
-          <p class="muted">Envie para modelos modernos (GPT-4o, Claude 3, Llama 3) com a mesma estrutura.</p>
-        </div>
-      </div>
-
-      {#if result}
-        <div class="output">
-          <pre>{result}</pre>
-          <div class="output-actions">
-            <button class="primary" on:click={copyToClipboard}>{copied ? "Copiado!" : "Copiar"}</button>
-            <a class="secondary" href="https://chat.openai.com" target="_blank" rel="noreferrer">Abrir ChatGPT</a>
+        <div class="fields">
+          <label
+            >Tema da aula
+            <input
+              required
+              maxlength="120"
+              bind:value={lesson.topic}
+              placeholder="Ex. O caminho da chuva"
+            />
+          </label>
+          <div class="pair">
+            <label
+              >Turma
+              <span class="control">
+                <select required bind:value={lesson.group}>
+                  <option value="">Selecione a turma</option>
+                  {#each Object.entries(levels) as [level, groups]}
+                    <optgroup label={level}>
+                      {#each groups as group}<option>{group}</option>{/each}
+                    </optgroup>
+                  {/each}
+                </select>
+                <ChevronDown size={17} />
+              </span>
+            </label>
+            <label
+              >Duração
+              <span class="control duration">
+                <Clock3 size={17} />
+                <input
+                  type="number"
+                  aria-label="Duração em minutos"
+                  required
+                  min="1"
+                  max="600"
+                  step="1"
+                  bind:value={lesson.minutes}
+                />
+                <span>min</span>
+              </span>
+            </label>
           </div>
+          <label
+            >Objetivo de aprendizagem
+            <textarea
+              rows="3"
+              required
+              maxlength="1200"
+              bind:value={lesson.goal}
+              placeholder="O que você quer que a turma consiga fazer ao final da aula?"
+            ></textarea>
+          </label>
         </div>
-      {:else}
-        <div class="empty">
-          <p>Preencha os campos e gere o prompt estruturado. Use o checklist ao lado para orientar o texto.</p>
-        </div>
-      {/if}
-    </section>
+        <details>
+          <summary
+            ><Users size={19} />Conteúdo e contexto<ChevronDown
+              size={18}
+            /></summary
+          >
+          <div class="fields">
+            <label
+              >Disciplina ou componente<input
+                maxlength="100"
+                bind:value={lesson.subject}
+                placeholder="Ex. Ciências"
+              /></label
+            >
+            <label
+              >Conteúdos<textarea
+                maxlength="1200"
+                rows="2"
+                bind:value={lesson.content}
+                placeholder="Quais conceitos precisam aparecer?"
+              ></textarea></label
+            >
+            <label
+              >Perfil da turma <small
+                >Descreva o grupo sem identificar estudantes.</small
+              ><textarea
+                rows="2"
+                maxlength="500"
+                bind:value={lesson.profile}
+                placeholder="Interesses, conhecimentos prévios, acessibilidade"
+              ></textarea></label
+            >
+            <label
+              >Recursos e restrições<textarea
+                rows="2"
+                maxlength="500"
+                bind:value={lesson.resources}
+                placeholder="Materiais, espaço e acesso à internet"
+              ></textarea></label
+            >
+            <label
+              >Referência curricular<textarea
+                rows="2"
+                maxlength="900"
+                bind:value={lesson.curriculum}
+                placeholder="Trecho da ementa ou habilidade curricular já conferida"
+              ></textarea></label
+            >
+          </div>
+        </details>
+        <details>
+          <summary
+            ><SlidersHorizontal size={19} />Ajustes da resposta<ChevronDown
+              size={18}
+            /></summary
+          >
+          <div class="fields">
+            <div class="choices">
+              {#each options as [key, name]}
+                <label
+                  ><input
+                    type="checkbox"
+                    value={key}
+                    bind:group={lesson.extras}
+                  />{name}</label
+                >
+              {/each}
+            </div>
+            <label
+              >Idioma<input
+                maxlength="80"
+                bind:value={lesson.language}
+                placeholder="Português do Brasil"
+              /></label
+            >
+            <label
+              >Tom de voz<input
+                maxlength="100"
+                bind:value={lesson.tone}
+                placeholder="Claro e acolhedor"
+              /></label
+            >
+          </div>
+        </details>
+        <button
+          type="button"
+          class="jump"
+          onclick={() => {
+            document.querySelector<HTMLElement>("#prompt .paper")?.focus();
+            document
+              .getElementById("prompt")
+              ?.scrollIntoView({ block: "start" });
+          }}>Ver prompt <ArrowDown size={17} /></button
+        >
+      </form>
+      <Preview {lesson} {validate} />
+    </div>
+    <footer>
+      <span
+        ><LockKeyhole size={14} />{stored && changed
+          ? "Rascunho salvo só nesta aba."
+          : stored
+            ? "O rascunho fica só nesta aba."
+            : "Rascunho temporário, sem salvamento."}</span
+      >
+      <a
+        href="https://github.com/idcesares/Prof-GPT"
+        target="_blank"
+        rel="noreferrer">Código no GitHub <ArrowUpRight size={15} /></a
+      >
+    </footer>
   </main>
-</section>
 
-<style>
-  :global(body) {
-    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background: radial-gradient(circle at 20% 20%, #e8f0ff, #f8fbff 35%, #ffffff);
-    color: #0f172a;
-    margin: 0;
-  }
-
-  :global(*) {
-    box-sizing: border-box;
-  }
-
-  :global(a) {
-    text-decoration: none;
-  }
-
-  .page {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 3rem 1.5rem 4rem;
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-  }
-
-  .hero {
-    display: grid;
-    gap: 1.5rem;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    align-items: start;
-  }
-
-  .eyebrow {
-    font-size: 0.9rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #2563eb;
-    font-weight: 700;
-    margin: 0 0 0.5rem;
-  }
-
-  h1 {
-    margin: 0.25rem 0;
-    font-size: clamp(1.8rem, 3vw, 2.6rem);
-    line-height: 1.2;
-  }
-
-  h2 {
-    margin: 0.25rem 0;
-    font-size: 1.4rem;
-  }
-
-  .lede {
-    color: #334155;
-    margin: 0.5rem 0 1rem;
-    font-size: 1rem;
-    line-height: 1.5;
-  }
-
-  .badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .badge {
-    background: #e0ebff;
-    color: #1d4ed8;
-    padding: 0.35rem 0.75rem;
-    border-radius: 999px;
-    font-weight: 600;
-    font-size: 0.9rem;
-  }
-
-  .card {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 18px;
-    padding: 1.5rem;
-    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-  }
-
-  .card.highlight {
-    border: 1px solid #bfdbfe;
-    background: linear-gradient(180deg, #ffffff 0%, #f4f7ff 100%);
-  }
-
-  .card.highlight ul {
-    padding-left: 1.1rem;
-    margin: 0.5rem 0 0;
-    display: grid;
-    gap: 0.5rem;
-    color: #334155;
-  }
-
-  .layout {
-    display: grid;
-    gap: 1.5rem;
-    grid-template-columns: 3fr 2fr;
-  }
-
-  .form-card form {
-    margin-top: 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-  }
-
-  .section-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 1rem;
-  }
-
-  .label-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.5rem;
-    font-weight: 600;
-  }
-
-  .muted {
-    color: #475569;
-    font-weight: 400;
-  }
-
-  .muted.small {
-    font-size: 0.9rem;
-  }
-
-  .count {
-    color: #94a3b8;
-    font-size: 0.9rem;
-    font-weight: 500;
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 1rem;
-  }
-
-  label {
-    display: block;
-    font-weight: 600;
-    color: #0f172a;
-  }
-
-  input,
-  textarea,
-  select {
-    margin-top: 0.35rem;
-    width: 100%;
-    padding: 0.75rem;
-    border-radius: 10px;
-    border: 1px solid #cbd5e1;
-    background: #f8fafc;
-    font-size: 1rem;
-    color: #0f172a;
-  }
-
-  textarea {
-    resize: vertical;
-  }
-
-  .span-2 {
-    grid-column: 1 / -1;
-  }
-
-  .toggles {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  .toggle-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 0.75rem;
-  }
-
-  .toggle-grid button {
-    border: 1px solid #e2e8f0;
-    background: #f8fafc;
-    border-radius: 12px;
-    padding: 0.85rem 1rem;
-    text-align: left;
-    cursor: pointer;
-    transition: all 0.2s ease;
-  }
-
-  .toggle-grid button.selected {
-    border-color: #2563eb;
-    background: #e0ebff;
-    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.15);
-  }
-
-  .toggle-title {
-    font-weight: 700;
-    margin-bottom: 0.3rem;
-    color: #0f172a;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    align-items: center;
-  }
-
-  button.primary,
-  .primary {
-    background: #2563eb;
-    color: #ffffff;
-    border: none;
-    padding: 0.75rem 1rem;
-    border-radius: 10px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.2s ease;
-  }
-
-  button.primary:hover,
-  .primary:hover {
-    background: #1d4ed8;
-  }
-
-  button.secondary,
-  .secondary {
-    background: #e2e8f0;
-    color: #0f172a;
-    border: none;
-    padding: 0.75rem 1rem;
-    border-radius: 10px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.2s ease;
-  }
-
-  .ghost {
-    background: transparent;
-    border: 1px solid #e2e8f0;
-    color: #475569;
-    padding: 0.65rem 0.85rem;
-    border-radius: 10px;
-    cursor: pointer;
-  }
-
-  .alert {
-    grid-column: 1 / -1;
-    background: #fef3c7;
-    color: #92400e;
-    padding: 0.85rem 1rem;
-    border: 1px solid #f59e0b;
-    border-radius: 10px;
-    font-weight: 600;
-  }
-
-  .output-card {
-    position: sticky;
-    top: 1.5rem;
-    height: fit-content;
-  }
-
-  .output {
-    background: #0f172a;
-    color: #e2e8f0;
-    border-radius: 12px;
-    padding: 1rem;
-    border: 1px solid #1e293b;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  pre {
-    background: transparent;
-    border: none;
-    color: inherit;
-    white-space: pre-wrap;
-    word-wrap: break-word;
-    margin: 0;
-    font-size: 0.95rem;
-    line-height: 1.45;
-  }
-
-  .output-actions {
-    display: flex;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-
-  .empty {
-    background: #f8fafc;
-    border: 1px dashed #cbd5e1;
-    padding: 1rem;
-    border-radius: 12px;
-    color: #475569;
-  }
-
-  @media (max-width: 980px) {
-    .layout {
-      grid-template-columns: 1fr;
-    }
-
-    .output-card {
-      position: static;
-    }
-  }
-</style>
+  <dialog bind:this={dialog} class="info" aria-labelledby="dialog-title">
+    <div class="formhead">
+      <h2 id="dialog-title">
+        {panel === "examples"
+          ? "Exemplos de aula"
+          : panel === "help"
+            ? "Como usar"
+            : "Limpar sua aula?"}
+      </h2>
+      <button class="icon" aria-label="Fechar" onclick={() => dialog.close()}
+        ><X size={20} /></button
+      >
+    </div>
+    {#if panel === "examples"}
+      <p>
+        {changed
+          ? "Escolha um exemplo para substituir o rascunho atual."
+          : "Escolha uma aula e adapte à sua turma."}
+      </p>
+      {#each examples as example}
+        <button
+          class="example"
+          onclick={() => loadLesson({ ...emptyLesson(), ...example })}
+        >
+          <span
+            >{example.topic}<small
+              >{example.group} · {example.subject} · {example.minutes ?? 50} min</small
+            ></span
+          ><ArrowRight size={18} />
+        </button>
+      {/each}
+    {:else if panel === "help"}
+      <ol>
+        <li>Informe tema, turma, tempo e objetivo ou comece por um exemplo.</li>
+        <li>
+          Se quiser, acrescente recursos e referências curriculares. Evite nomes
+          e dados pessoais de estudantes.
+        </li>
+        <li>
+          Confira a prévia e copie o prompt. Cole na IA de sua escolha para
+          gerar o plano. O Prof. GPT não envia seus dados à IA.
+        </li>
+        <li>
+          Revise as referências, o tempo e as adaptações antes de usar o plano
+          com a turma.
+        </li>
+      </ol>
+    {:else}
+      <p>Isso apaga o rascunho desta aba e restaura os ajustes iniciais.</p>
+      <div class="confirm">
+        <button onclick={() => dialog.close()}>Cancelar</button>
+        <button class="reset" onclick={() => loadLesson(emptyLesson())}
+          >Limpar aula</button
+        >
+      </div>
+    {/if}
+  </dialog>
+</div>

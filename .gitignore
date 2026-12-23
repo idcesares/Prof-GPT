@@ -129,3 +129,6 @@ dist
 
 # prettier
 .prettierrc
+
+# Static site
+/build/

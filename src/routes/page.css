@@ -579,3 +579,12 @@ button.reset:hover:not(:disabled) {
     transition: none !important;
   }
 }
+
+@media (scripting: none) {
+  nav,
+  .workspace,
+  .practice button,
+  footer span {
+    display: none;
+  }
+}

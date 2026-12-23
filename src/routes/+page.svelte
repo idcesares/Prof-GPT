@@ -18,10 +18,13 @@
     ArrowRight,
   } from "@lucide/svelte";
   import Flight from "../lib/Flight.svelte";
+  import Guide from "../lib/Guide.svelte";
   import Preview from "../lib/Preview.svelte";
   import {
     emptyLesson,
+    defaultFormat,
     examples,
+    rainLesson,
     levels,
     options,
     restore,
@@ -91,6 +94,14 @@
     form.querySelector("input")?.focus();
   }
 
+  async function practice() {
+    await loadLesson({ ...emptyLesson(), ...rainLesson });
+    const resources = form.querySelector<HTMLTextAreaElement>("#resources");
+    const context = resources?.closest("details");
+    if (context) context.open = true;
+    resources?.focus();
+  }
+
   function validate() {
     for (const field of form.querySelectorAll<
       HTMLInputElement | HTMLTextAreaElement
@@ -102,10 +113,10 @@
 </script>
 
 <svelte:head>
-  <title>Prof. GPT · Planejamento de aulas</title>
+  <title>Prof. GPT · Guia de prompts para professores</title>
   <meta
     name="description"
-    content="Transforme uma ideia de aula em um prompt para a IA de sua escolha. Defina objetivos, adapte à sua turma e revise antes de copiar."
+    content="Aprenda a escrever um prompt para planejar aulas. Compare exemplos, defina o objetivo e escolha como receber a resposta."
   />
 </svelte:head>
 
@@ -149,10 +160,17 @@
             ></em
           >
         </h1>
-        <p>Descreva sua aula e leve o prompt para a IA de sua escolha.</p>
+        <p>Aprenda a escrever um prompt para planejar sua aula.</p>
       </div>
       <Flight />
     </div>
+    <Guide {changed} onpractice={practice} />
+    <noscript
+      ><p>
+        Você pode ler o guia acima sem JavaScript. Para montar e copiar seu
+        prompt, ative o JavaScript no navegador.
+      </p></noscript
+    >
     <div class="workspace">
       <form
         bind:this={form}
@@ -188,11 +206,12 @@
         <div class="fields">
           <label
             >Tema da aula
+            <small>Uma pergunta ajuda a delimitar o assunto.</small>
             <input
               required
               maxlength="120"
               bind:value={lesson.topic}
-              placeholder="Ex. O caminho da chuva"
+              placeholder="Ex. Por que se formam poças no pátio?"
             />
           </label>
           <div class="pair">
@@ -229,12 +248,16 @@
           </div>
           <label
             >Objetivo de aprendizagem
+            <small
+              >Escolha uma ação que você possa observar, como comparar, explicar
+              ou criar.</small
+            >
             <textarea
               rows="3"
               required
               maxlength="1200"
               bind:value={lesson.goal}
-              placeholder="O que você quer que a turma consiga fazer ao final da aula?"
+              placeholder="Ex. Comparar o caminho da água na terra e no cimento."
             ></textarea>
           </label>
         </div>
@@ -271,9 +294,12 @@
               ></textarea></label
             >
             <label
-              >Recursos e restrições<textarea
+              >Recursos e restrições<small
+                >O que a IA precisa saber para propor algo viável?</small
+              ><textarea
                 rows="2"
                 maxlength="500"
+                id="resources"
                 bind:value={lesson.resources}
                 placeholder="Materiais, espaço e acesso à internet"
               ></textarea></label
@@ -295,6 +321,17 @@
             /></summary
           >
           <div class="fields">
+            <label
+              >Formato da resposta<small
+                >Escolha como vai usar o plano. Se deixar em branco, o pedido
+                será um roteiro por etapas.</small
+              ><textarea
+                maxlength="400"
+                rows="3"
+                bind:value={lesson.format}
+                placeholder={defaultFormat}
+              ></textarea></label
+            >
             <div class="choices">
               {#each options as [key, name]}
                 <label
@@ -383,19 +420,26 @@
         </button>
       {/each}
     {:else if panel === "help"}
+      <p>
+        Um prompt é o pedido que você escreve para uma IA. Aqui você monta esse
+        texto e decide onde usá-lo.
+      </p>
       <ol>
-        <li>Informe tema, turma, tempo e objetivo ou comece por um exemplo.</li>
+        <li>
+          Comece com a sua ideia ou abra um exemplo. Mude o objetivo e observe o
+          que muda no pedido.
+        </li>
         <li>
           Se quiser, acrescente recursos e referências curriculares. Evite nomes
           e dados pessoais de estudantes.
         </li>
         <li>
-          Confira a prévia e copie o prompt. Cole na IA de sua escolha para
-          gerar o plano. O Prof. GPT não envia seus dados à IA.
+          Leia o prompt como se fosse um colega que não conhece a turma. Dá para
+          saber o que ela deve aprender e como você vai verificar isso?
         </li>
         <li>
-          Revise as referências, o tempo e as adaptações antes de usar o plano
-          com a turma.
+          Copie e cole na IA de sua escolha. O Prof. GPT não envia o texto.
+          Confira o tempo, os materiais e as referências do plano antes da aula.
         </li>
       </ol>
     {:else}

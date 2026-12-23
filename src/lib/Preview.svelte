@@ -61,7 +61,7 @@
   <div class="preview-head">
     <TextAlignStart size={22} />
     <h2>Seu prompt</h2>
-    <span class="live">Ao vivo</span>
+    <span class="live">Prévia</span>
     {#if expanded}
       <button
         class="icon"
@@ -147,7 +147,7 @@
     display: flex;
     position: sticky;
     top: 18px;
-    height: clamp(490px, 76vh, 577px);
+    height: clamp(490px, 80vh, 643px);
   }
   dialog.preview {
     width: min(790px, 94vw);

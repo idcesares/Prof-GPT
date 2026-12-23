@@ -96,3 +96,18 @@ test("rascunhos válidos são restaurados e valores corrompidos são ignorados",
     assert.deepEqual(restore(raw), emptyLesson());
   }
 });
+
+test("o docente escolhe o formato e os complementos entram só quando solicitados", () => {
+  const basic = promptFor({ format: "  " });
+  assert.match(basic, /Divida a aula em etapas/);
+  assert.doesNotMatch(basic, /rubrica|inclua também/i);
+  const custom = promptFor({ format: "Liste três perguntas para o debate." });
+  assert.match(custom, /três perguntas para o debate/);
+  assert.doesNotMatch(custom, /Divida a aula em etapas/);
+});
+
+test("um rascunho anterior ao guia conserva as escolhas do docente", () => {
+  const legacy = { ...emptyLesson(), topic: "Retratos", extras: ["access"] };
+  const { format, ...old } = legacy;
+  assert.deepEqual(restore(JSON.stringify(old)), legacy);
+});

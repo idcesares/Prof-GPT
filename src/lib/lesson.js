@@ -54,11 +54,23 @@ export function emptyLesson() {
     curriculum: "",
     language: "Português do Brasil",
     tone: "Claro e acolhedor",
-    extras: ["rubric", "access"],
+    format: "",
+    extras: /** @type {string[]} */ ([]),
   };
 }
 
 /** @typedef {ReturnType<typeof emptyLesson>} Lesson */
+
+export const rainLesson = {
+  minutes: 50,
+  topic: "Para onde vai a água da chuva?",
+  group: "5º ano do Fundamental",
+  subject: "Ciências",
+  goal: "Comparar a infiltração da água em superfícies diferentes e explicar o que acontece no pátio da escola.",
+  resources: "Pátio, terra, água, copos e caderno. Sem internet.",
+  format:
+    "Organize o plano em uma tabela com tempo, atividade e o que observar em cada etapa.",
+};
 
 export const examples = [
   {
@@ -69,13 +81,7 @@ export const examples = [
     goal: "Explorar sons de objetos e perceber diferenças de intensidade.",
     resources: "Papel, caixas de papelão e colheres de madeira.",
   },
-  {
-    topic: "Para onde vai a água da chuva?",
-    group: "5º ano do Fundamental",
-    subject: "Ciências",
-    goal: "Comparar a infiltração da água em superfícies diferentes e explicar o que acontece no pátio da escola.",
-    resources: "Pátio, terra, água, copos e caderno. Sem internet.",
-  },
+  rainLesson,
   {
     topic: "Uma foto, duas histórias",
     group: "2ª série do Médio",
@@ -145,6 +151,7 @@ export function sections(lesson) {
     language,
     tone,
     extras,
+    format,
   } = lesson;
   const details = [
     ["Componente", subject],
@@ -170,16 +177,8 @@ export function sections(lesson) {
       title: "Objetivo de aprendizagem",
       lines: [goal.trim() || "[o que a turma vai aprender]"],
     },
-    ...(details.length
-      ? [{ title: "Contexto informado pelo docente", lines: details }]
-      : []),
-    {
-      title: "Roteiro da aula",
-      lines: [
-        "Abra com uma pergunta que mobilize conhecimentos prévios. Proponha uma atividade em que a turma investigue ou crie algo e um fechamento que revele o que aprendeu.",
-        "Distribua o tempo entre as etapas, respeitando a duração total. Indique materiais, ações da turma, mediação docente e o que observar para decidir se é preciso retomar o objetivo.",
-      ],
-    },
+    ...(details.length ? [{ title: "Contexto da turma", lines: details }] : []),
+    { title: "Formato da resposta", lines: [format.trim() || defaultFormat] },
     ...(group
       ? [
           {
@@ -193,10 +192,9 @@ export function sections(lesson) {
       : []),
     ...(additions.length ? [{ title: "Inclua também", lines: additions }] : []),
     {
-      title: "Apresentação",
+      title: "Linguagem",
       lines: [
         `Idioma – ${language.trim() || emptyLesson().language}\nTom – ${tone.trim() || emptyLesson().tone}`,
-        "Use um título e seções breves. Termine com três perguntas para que eu possa revisar o plano com você.",
       ],
     },
   ];
@@ -209,6 +207,9 @@ export function plainText(blocks) {
     .join("\n\n");
 }
 
+export const defaultFormat =
+  "Divida a aula em etapas. Para cada uma, indique o tempo, o que a turma fará e como observar a aprendizagem.";
+
 export const draftKey = "prof-gpt:lesson:1";
 
 /** @param {string | null} raw */
@@ -216,7 +217,7 @@ export function restore(raw) {
   const base = emptyLesson();
   if (!raw) return base;
   try {
-    const parsed = JSON.parse(raw);
+    const parsed = { format: "", ...JSON.parse(raw) };
     for (const [key, value] of Object.entries(base)) {
       if (typeof value === "string" && typeof parsed[key] !== "string")
         return base;
@@ -230,7 +231,7 @@ export function restore(raw) {
     if (parsed.group && !groups.includes(parsed.group)) return base;
     if (parsed.minutes !== undefined && typeof parsed.minutes !== "number")
       return base;
-    return { ...parsed, minutes: parsed.minutes };
+    return parsed;
   } catch {
     return base;
   }
